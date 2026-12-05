@@ -1,4 +1,4 @@
-simport configparser
+import configparser
 import ast
 import warnings
 import os
