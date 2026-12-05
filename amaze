@@ -95,6 +95,11 @@ def amaze(args):
         else: 
             print("Parameters for inference: [" + ", ".join(settings['population-parameter-dict'])+"]\n\n")
 
+    if settings['infer-rate']:
+        rate_bounds = settings['event-parameter-dict']['limits']
+    else:
+        rate_bounds = None
+
     # --- Perform some checks to make sure everything is compatible
     helper_functions.ErrorCheckModels(model_names, channels, \
                     Nhyper, settings['true-model'])
@@ -279,6 +284,7 @@ def amaze(args):
     sampler = sample.Sampler(model_names=model_names, \
                                 pop_param_dict = settings['population-parameter-dict'], \
                                 infer_rate = settings['infer-rate'], \
+                                rate_bounds = rate_bounds,
                                 use_flows = settings['use-flows'], \
                                 continuous_sampling = settings['continuous-sampling'], \
                                 nwalkers=settings['n-walkers'], \

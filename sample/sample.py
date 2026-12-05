@@ -33,7 +33,7 @@ class Sampler(object):
     """
     Sampler class.
     """
-    def __init__(self, model_names, pop_param_dict, infer_rate, use_flows, \
+    def __init__(self, model_names, pop_param_dict, infer_rate, rate_bounds, use_flows, \
                  continuous_sampling, **kwargs):
         """
         model_names : list of str
@@ -43,6 +43,8 @@ class Sampler(object):
             contains infor about population hyperparameters
         infer_rate : bool
             indicates whether to infer the overall rate of events
+        rate_bounds : tuple (2 values)
+            provides min and max boundaries for prior on the overall rate parameter
         use_flows : bool
             indicates whether normalizing flows are being used instead of KDEs
         continuous_sampling : bool
@@ -83,6 +85,7 @@ class Sampler(object):
         self.ndim = ndim
         self.submodels_dict = submodels_dict
         self.infer_rate = infer_rate
+        self.rate_bounds = rate_bounds
         self.use_flows = use_flows
         self.continuous_sampling = continuous_sampling
 
@@ -148,16 +151,16 @@ class Sampler(object):
         p0 = np.empty(shape=(self.nwalkers, self.ndim))
 
         if self.infer_rate:
-            # first, for the rate parameter
-            p0[:,0] = #TODO
-            # second, for the population hyperparameters
+            # first, for the population hyperparameters
             #selects points in uniform prior over hyperparameter indices (discrete case) or transformed hyperparameter values (continuous case)
             for hpidx in range(self.Nhyper):
-                p0[:,hpidx+1] = np.random.uniform(self.hyperparam_bounds[hpidx][0], self.hyperparam_bounds[hpidx][1], size=self.nwalkers)
-            # third, for the branching fractions (we have Nchannel-1 betasin the inference because of the implicit constraint that Sum(betas) = 1
+                p0[:,hpidx] = np.random.uniform(self.hyperparam_bounds[hpidx][0], self.hyperparam_bounds[hpidx][1], size=self.nwalkers)
+            # second, for the branching fractions (we have Nchannel-1 betasin the inference because of the implicit constraint that Sum(betas) = 1
             _concentration = np.ones(len(self.channels))
             beta_p0 =  dirichlet.rvs(_concentration, p0.shape[0])
-            p0[:,self.Nhyper+1:] = beta_p0[:,:-1]
+            p0[:,self.Nhyper:-1] = beta_p0[:,:-1]
+            # third, for the rate parameter
+            p0[:,-1] = loguniform.rvs(self.rate_bounds[0],self.rate_bounds[1], size=self.nwalkers)
         else:
             # first, for the population hyperparameters
             #selects points in uniform prior over hyperparameter indices (discrete case) or transformed hyperparameter values (continuous case)
@@ -172,7 +175,7 @@ class Sampler(object):
         #set arguments to pass to self.posterior
         posterior_args = [obsdata, models, self.submodels_dict, self.channels, \
                 prior_pdf, self.hyperparam_bounds, self.use_flows, self.continuous_sampling, \
-                smallest_N, _concentration, device, self.infer_rate]
+                smallest_N, _concentration, device, self.infer_rate, self.rate_bounds]
 
         #load previous steps from backend if it exists
         if os.path.exists(f'{outdir}/emcee_backend_seed{random_seed}.hdf5'):
@@ -219,12 +222,13 @@ class Sampler(object):
 # --- Define the likelihood and prior
 
 def lnp(x, submodels_dict, _concentration, hyperparam_bounds, \
-        continuous_sampling):
+        continuous_sampling, infer_rate, rate_bounds):
     """
     Log of the prior. 
     Returns logL of -inf for points outside hyperparam_bounds.
     Prior is uniform within bounds for chi_b, and uniform over alpha_CE indices, log uniform over alpha_CE values.
     Dirichlet prior on betas given by _concentraion, conditional on the sum of the betas being one.
+    Prior is uniform-in-log within bounds for rate parameter.
     """
     # first get prior on the hyperparameters, flat between the hyperparameter boundaries
     for hyper_idx in list(submodels_dict.keys()):
@@ -240,9 +244,21 @@ def lnp(x, submodels_dict, _concentration, hyperparam_bounds, \
     if np.sum(betas_tmp) != 1.0:
         return -np.inf
 
-    # Dirchlet distribution prior for betas
-    return dirichlet.logpdf(betas_tmp, _concentration)
+    # third, get the prior on the rate param. (uniform-in-log)
 
+    N_min, N_max = rate_bounds
+
+    rate_prior = 0
+    if infer_rate:
+        if x[-1] < N_min | x[-1] > N_max:
+            return -np.inf
+        else:
+            rate_prior = loguniform.logpdf(x[-1],N_min,N_max)
+
+    # Dirchlet distribution prior for betas
+    beta_prior = dirichlet.logpdf(betas_tmp, _concentration)
+
+    return beta_prior + rate_prior
 
 def lnlike(x, data, models, submodels_dict, channels, prior_pdf, \
            use_flows, continuous_sampling, smallest_N, device, infer_rate, **kwargs):
@@ -330,7 +346,7 @@ def lnlike(x, data, models, submodels_dict, channels, prior_pdf, \
 
     #returns lnprob summed over events (probability multiplied over events - see one channel eq D13 (now D8?) for full likelihood calc)
     if infer_rate:
-        return (lnprob-np.log(alpha)).sum() +  #TODO: add rate term to the end of this if using
+        return (lnprob-np.log(alpha)).sum() - x[-1]*alpha + np.shape(data)[0]*np.log(x[-1]*alpha) 
     else: 
         return (lnprob-np.log(alpha)).sum() 
 
@@ -367,13 +383,15 @@ def lnpost(x, data, models, submodels_dict, channels, prior_pdf, hyperparam_boun
         concentration to use for Dirichlet prior on Betas
     infer_rate : bool
             indicates whether to infer the overall rate of events
+    rate_bounds : tuple (2 values)
+            provides min and max boundaries for prior on the overall rate parameter
 
     Returns
         log likelihood plus log prior
     """
     # Prior
     log_prior = lnp(x, submodels_dict, _concentration, \
-                    hyperparam_bounds, continuous_sampling)
+                    hyperparam_bounds, continuous_sampling, infer_rate, rate_bounds)
     if not np.isfinite(log_prior):
         return log_prior
 
