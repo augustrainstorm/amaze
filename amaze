@@ -91,7 +91,7 @@ def amaze(args):
         print("\nFormation channels: [" + ", ".join(channels)+"]\n")
         print("Astrophysical models: [" + ", ".join(model_names)+"]\n")
         if settings['infer-rate']: 
-            print("Parameters for inference: [" + ", ".join(settings['population-parameter-dict'],"N")+"]\n\n")
+            print("Parameters for inference: [" + ", ".join(settings['population-parameter-dict'])+", N]\n\n")
         else: 
             print("Parameters for inference: [" + ", ".join(settings['population-parameter-dict'])+"]\n\n")
 
