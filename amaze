@@ -96,7 +96,7 @@ def amaze(args):
             print("Parameters for inference: [" + ", ".join(settings['population-parameter-dict'])+"]\n\n")
 
     if settings['infer-rate']:
-        rate_bounds = settings['event-parameter-dict']['limits']
+        rate_bounds = settings['rate-parameter-dict']['N']['limits']
     else:
         rate_bounds = None
 
