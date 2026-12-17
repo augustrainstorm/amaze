@@ -338,7 +338,8 @@ def amaze(args):
                     model0=model0, \
                     true_model=true_model,\
                     use_flows= settings['use-flows'],\
-                    continuous_sampling = settings['continuous-sampling']    )
+                    continuous_sampling = settings['continuous-sampling'],\
+                    infer_rate = settings['infer-rate']    )
 
 
     # --- Print summary info about the sampling
@@ -394,7 +395,8 @@ def amaze(args):
                     samples=samples, \
                     probs=lnprb, \
                     events=events, \
-                    detectable_samples=detectable_samples)
+                    detectable_samples=detectable_samples, \
+                    infer_rate = settings['infer-rate'])
 
     if verbose:
         print("\nFinished!")

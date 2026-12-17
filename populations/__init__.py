@@ -66,7 +66,7 @@ class Model(object):
         if sensitivity is not None:
             # check that the provdided sensitivity series is in the dataframe
             if 'pdet_'+sensitivity not in samples.columns:
-                raise ValueError(f"{sensitivity} was specified for your detection weights, but cannot find the column 'pdet_{sensitivity}' in the samples datafarme!")
+                raise ValueError(f"{sensitivity} was specified for your detection weights, but cannot find the column 'pdet_{sensitivity}' in the samples dataframe!")
 
             else:
                 if multisensitivity:

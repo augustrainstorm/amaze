@@ -259,7 +259,7 @@ def GetDeepestModels(model_names, models, hyperparam_dict, use_flows=False):
         all_models_at_deepest = all([len(x.split('/')[1:])==Nhyper for x in model_names])
     return model_names, models
 
-def DetectableBranchingFractions(samples, model_names, models, submodels_dict, channels_dict, branching_fractions, model0, true_model, use_flows, continuous_sampling):
+def DetectableBranchingFractions(samples, model_names, models, submodels_dict, channels_dict, branching_fractions, model0, true_model, use_flows, continuous_sampling, infer_rate):
     """
     Calculates detectable branching fractions after the inference is run
     """
@@ -314,11 +314,17 @@ def DetectableBranchingFractions(samples, model_names, models, submodels_dict, c
                         hyperparam_idxs = samp[0]
                     alphas[i, cidx] = smdl.alpha[hyperparam_idxs]
         #multiply by detection efficiency
-        detectable_samples = (detectable_samples[:,2:] * alphas)
+        if infer_rate:
+            detectable_samples = (detectable_samples[:,2:-1] * alphas)
+        else:
+            detectable_samples = (detectable_samples[:,2:] * alphas)
         #divide by sum across channels
         detectable_samples /= detectable_samples.sum(axis=1, keepdims=True)
         #concatenate detectable branching fractions back with astrophysical parameter samples
-        detectable_samples = np.concatenate((samples[:,:2],detectable_samples), axis=1)
+        if infer_rate:
+            detectable_samples = np.concatenate((samples[:,:2],detectable_samples,samples[:,-1:]), axis=1)
+        else:
+            detectable_samples = np.concatenate((samples[:,:2],detectable_samples), axis=1)
     return detectable_samples, model0
 
 def PrintSummaryStatistics(samples, samples_det, model_names, \
@@ -380,7 +386,7 @@ def PrintSummaryStatistics(samples, samples_det, model_names, \
     print("")
 
 def SaveToDisk(settings, random_seed, model0, submodels_dict, obsdata, \
-               samples, probs, events=None, detectable_samples=None):
+               samples, probs, events=None, detectable_samples=None, infer_rate=False):
     """
     Saves all relevant information to disk as hdf5 file
     """
@@ -438,6 +444,8 @@ def SaveToDisk(settings, random_seed, model0, submodels_dict, obsdata, \
         convert_dict['p'+str(hyper_idx)] = float
     for channel in channels:
         columns.append('beta_'+channel)
+    if infer_rate:
+        columns.append('N')
     df = pd.DataFrame(samples, columns=columns).astype(convert_dict)
     df.to_hdf(fpath, key='model_selection/samples')
 
@@ -451,6 +459,8 @@ def SaveToDisk(settings, random_seed, model0, submodels_dict, obsdata, \
             convert_dict['p'+str(hyper_idx)] = float
         for channel in channels:
             columns.append('beta_'+channel)
+        if infer_rate:
+            columns.append('N')
         df = pd.DataFrame(detectable_samples, columns=columns).astype(convert_dict)
         df.to_hdf(fpath, key='model_selection/detectable_samples')
 

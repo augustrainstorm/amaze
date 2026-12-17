@@ -210,9 +210,14 @@ class Sampler(object):
         lnprb = sampler.lnprobability[:,burnin_steps:]
 
         # synthesize last betas, since they sum to unity
-        last_betas = (1.0-np.sum(samples[...,self.Nhyper:], axis=2))
-        last_betas = np.expand_dims(last_betas, axis=2)
-        samples = np.concatenate((samples, last_betas), axis=2)
+        if self.infer_rate:
+            last_betas = (1.0-np.sum(samples[...,self.Nhyper:-1], axis=2))
+            last_betas = np.expand_dims(last_betas, axis=2)
+            samples = np.concatenate((samples[...,:-1], last_betas, samples[...,-1:]), axis=2)
+        else:
+            last_betas = (1.0-np.sum(samples[...,self.Nhyper:], axis=2)) 
+            last_betas = np.expand_dims(last_betas, axis=2)
+            samples = np.concatenate((samples, last_betas), axis=2)
 
         self.samples = samples
         self.lnprb = lnprb
@@ -237,20 +242,22 @@ def lnp(x, submodels_dict, _concentration, hyperparam_bounds, \
             return -np.inf
 
     # second, get the prior on the betas as a Dirichlet prior
-    betas_tmp = np.asarray(x[len(submodels_dict):])
+    if infer_rate:
+        betas_tmp = np.asarray(x[len(submodels_dict):-1])
+    else:
+        betas_tmp = np.asarray(x[len(submodels_dict):])
     betas_tmp = np.append(betas_tmp, 1-np.sum(betas_tmp)) #synthesize last beta
     if np.any(betas_tmp < 0.0):
         return -np.inf
     if np.sum(betas_tmp) != 1.0:
         return -np.inf
 
-    # third, get the prior on the rate param. (uniform-in-log)
-
-    N_min, N_max = rate_bounds
+    # third, get the prior on the rate param. (uniform-in-log within boundaries)
 
     rate_prior = 0
     if infer_rate:
-        if x[-1] < N_min | x[-1] > N_max:
+        N_min, N_max = rate_bounds
+        if ((x[-1] < N_min) | (x[-1] > N_max)):
             return -np.inf
         else:
             rate_prior = loguniform.logpdf(x[-1],N_min,N_max)
@@ -294,8 +301,14 @@ def lnlike(x, data, models, submodels_dict, channels, prior_pdf, \
     Returns
         log likelihood summed over events, accounting for detection efficiency
     """
+
+    if infer_rate:
+        rate_idx = -1
+    else: 
+        rate_idx = None
+
     # get betas
-    betas = np.asarray(x[len(submodels_dict):])
+    betas = np.asarray(x[len(submodels_dict):rate_idx])
     betas = np.append(betas, 1-np.sum(betas))
 
     # allocate likelihood in shape Nevents
@@ -346,13 +359,13 @@ def lnlike(x, data, models, submodels_dict, channels, prior_pdf, \
 
     #returns lnprob summed over events (probability multiplied over events - see one channel eq D13 (now D8?) for full likelihood calc)
     if infer_rate:
-        return (lnprob-np.log(alpha)).sum() - x[-1]*alpha + np.shape(data)[0]*np.log(x[-1]*alpha) 
+        return (lnprob-np.log(alpha)).sum() - x[-1]*alpha + data.shape[0]*np.log(x[-1]*alpha) 
     else: 
         return (lnprob-np.log(alpha)).sum() 
 
 
 def lnpost(x, data, models, submodels_dict, channels, prior_pdf, hyperparam_bounds, \
-           use_flows, continuous_sampling, smallest_N, _concentration, device, infer_rate):
+           use_flows, continuous_sampling, smallest_N, _concentration, device, infer_rate, rate_bounds):
     """
     Combines the prior and likelihood to give a log posterior probability 
     at a given point
